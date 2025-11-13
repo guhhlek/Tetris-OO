@@ -101,4 +101,9 @@ public class Board {
             }
         }
     }
+
+    public boolean getCell(int x, int y) {
+        return grid[y][x]; // retorna true se ocupado
+    }
+
 }

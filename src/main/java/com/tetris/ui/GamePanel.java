@@ -1,224 +1,209 @@
 package com.tetris.ui;
 
+import com.tetris.engine.GameEngine;
 import com.tetris.domain.model.Board;
 import com.tetris.domain.model.Position;
 import com.tetris.domain.model.Tetromino;
-import com.tetris.engine.GameEngine;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 
 public class GamePanel extends JPanel {
+
     private final GameEngine engine;
-    private static final int CELL_SIZE = 30;
+
+    private final int cellSize = 30;
+
+    // offsets calculados dinamicamente para centralizar o board
+    private int boardOffsetX;
+    private final int boardOffsetY = 50;
+
+    // laterais
+    private final int sidePanelWidth = 180;
 
     public GamePanel(GameEngine engine) {
         this.engine = engine;
-        setBackground(Color.BLACK);
-        setFocusable(true);
-        setDoubleBuffered(true);
-        setPreferredSize(new Dimension(Board.WIDTH * CELL_SIZE + 300, Board.HEIGHT * CELL_SIZE + 120));
-
-        // garante foco quando clicar (útil após restart)
-        addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                requestFocusInWindow();
-            }
-        });
-    }
-
-    @Override
-    public void addNotify() {
-        super.addNotify();
-        // quando o componente for adicionado à hierarchy, pede foco para receber teclas
-        SwingUtilities.invokeLater(this::requestFocusInWindow);
+        setBackground(new Color(15, 15, 25)); // fundo escuro futurista
     }
 
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
-        drawBoard((Graphics2D) g);
-        if (engine.isGameOver())
-            drawGameOverOverlay((Graphics2D) g);
+
+        // recalcular offset X para centralizar o board
+        int panelWidth = getWidth();
+        boardOffsetX = (panelWidth - Board.WIDTH * cellSize) / 2;
+
+        drawBoard(g);
+        drawGhostPiece(g);
+        drawCurrentPiece(g);
+        drawHeldPiece(g);
+        drawNextPiece(g);
+        drawScorePanel(g);
+        drawGameOver(g);
     }
 
-    private void drawBoard(Graphics2D g2d) {
+    private void drawBoard(Graphics g) {
         Board board = engine.getBoard();
-        boolean[][] grid = board.getGridCopy();
 
-        int boardWidth = Board.WIDTH * CELL_SIZE;
-        int boardHeight = Board.HEIGHT * CELL_SIZE;
-
-        int startX = (getWidth() - boardWidth) / 2;
-        int startY = Math.max(20, (getHeight() - boardHeight) / 2);
-
-        // background gradient
-        GradientPaint bg = new GradientPaint(0, 0, new Color(6, 6, 6), getWidth(), getHeight(), new Color(22, 22, 22));
-        g2d.setPaint(bg);
-        g2d.fillRect(0, 0, getWidth(), getHeight());
-
-        // placa do tabuleiro
-        g2d.setColor(new Color(28, 28, 30, 230));
-        g2d.fillRoundRect(startX - 10, startY - 10, boardWidth + 20, boardHeight + 20, 24, 24);
-
-        // desenha células vazias / ocupadas
         for (int y = 0; y < Board.HEIGHT; y++) {
             for (int x = 0; x < Board.WIDTH; x++) {
-                int px = startX + x * CELL_SIZE;
-                int py = startY + y * CELL_SIZE;
-                if (grid[y][x]) {
-                    drawBlock(g2d, px, py, new Color(120, 120, 135));
+                boolean occupied = board.getCell(x, y);
+                int drawX = boardOffsetX + x * cellSize;
+                int drawY = boardOffsetY + y * cellSize;
+
+                if (occupied) {
+                    g.setColor(new Color(100, 200, 255)); // tom futurista
+                    g.fillRect(drawX, drawY, cellSize, cellSize);
+                    g.setColor(new Color(50, 50, 80));
+                    g.drawRect(drawX, drawY, cellSize, cellSize);
                 } else {
-                    // célula vazia - leve sombra
-                    g2d.setColor(new Color(18, 18, 20));
-                    g2d.fillRect(px, py, CELL_SIZE, CELL_SIZE);
+                    g.setColor(new Color(40, 40, 60)); // grade futurista discreta
+                    g.drawRect(drawX, drawY, cellSize, cellSize);
                 }
             }
         }
 
-        // ghost (posição projetada)
-        Tetromino cur = engine.getCurrent();
-        if (cur != null) {
-            Position ghost = engine.computeGhostPosition();
-            int rot = engine.getCurrentRotation();
-            int[][] shape = cur.getShape(rot);
-            Color ghostColor = new Color(255, 255, 255, 30);
-            for (int r = 0; r < 4; r++) {
-                for (int c = 0; c < 4; c++) {
-                    if (shape[r][c] == 1) {
-                        int drawX = startX + (ghost.x() + c) * CELL_SIZE;
-                        int drawY = startY + (ghost.y() + r) * CELL_SIZE;
-                        g2d.setColor(ghostColor);
-                        g2d.fillRoundRect(drawX + 3, drawY + 3, CELL_SIZE - 6, CELL_SIZE - 6, 6, 6);
-                    }
-                }
-            }
-        }
-
-        // peça ativa
-        if (cur != null) {
-            Position pos = engine.getCurrentPos();
-            int rot = engine.getCurrentRotation();
-            int[][] shape = cur.getShape(rot);
-            Color pieceColor = getPieceColor(cur);
-            for (int r = 0; r < 4; r++) {
-                for (int c = 0; c < 4; c++) {
-                    if (shape[r][c] == 1) {
-                        int drawX = startX + (pos.x() + c) * CELL_SIZE;
-                        int drawY = startY + (pos.y() + r) * CELL_SIZE;
-                        drawBlock(g2d, drawX, drawY, pieceColor);
-                    }
-                }
-            }
-        }
-
-        // grade e borda
-        g2d.setColor(new Color(32, 32, 36, 200));
-        for (int x = 0; x <= Board.WIDTH; x++)
-            g2d.drawLine(startX + x * CELL_SIZE, startY, startX + x * CELL_SIZE, startY + boardHeight);
-        for (int y = 0; y <= Board.HEIGHT; y++)
-            g2d.drawLine(startX, startY + y * CELL_SIZE, startX + boardWidth, startY + y * CELL_SIZE);
-
-        g2d.setStroke(new BasicStroke(3f));
-        g2d.setColor(new Color(60, 60, 68));
-        g2d.drawRoundRect(startX - 10, startY - 10, boardWidth + 20, boardHeight + 20, 24, 24);
-
-        // painel lateral com next/score/level/hold
-        drawSidePanel(g2d, startX + boardWidth + 20, startY);
+        // contorno do board
+        g.setColor(new Color(80, 160, 255));
+        g.drawRect(boardOffsetX - 2, boardOffsetY - 2, Board.WIDTH * cellSize + 3, Board.HEIGHT * cellSize + 3);
     }
 
-    private void drawSidePanel(Graphics2D g2d, int x, int y) {
-        int w = 240;
-        int h = 360;
-        g2d.setColor(new Color(18, 18, 20, 220));
-        g2d.fillRoundRect(x, y, w, h, 14, 14);
+    private void drawCurrentPiece(Graphics g) {
+        Tetromino current = engine.getCurrent();
+        Position pos = engine.getCurrentPos();
+        int rotation = engine.getCurrentRotation();
 
-        g2d.setColor(new Color(150, 150, 160));
-        g2d.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        g2d.drawString("SCORE", x + 16, y + 28);
-        g2d.setFont(new Font("Segoe UI", Font.PLAIN, 22));
-        g2d.drawString(String.valueOf(engine.getScore()), x + 16, y + 56);
+        if (current == null || pos == null)
+            return;
 
-        g2d.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        g2d.drawString("LEVEL", x + 16, y + 96);
-        g2d.setFont(new Font("Segoe UI", Font.PLAIN, 20));
-        g2d.drawString(String.valueOf(engine.getLevel()), x + 16, y + 120);
+        int[][] shape = current.getShape(rotation);
+        g.setColor(current.getBaseColor());
 
-        // next piece box
-        g2d.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        g2d.drawString("NEXT", x + 16, y + 160);
-        Tetromino next = engine.getNextPiece();
-        if (next != null) {
-            int boxX = x + 16;
-            int boxY = y + 168;
-            drawNextPiecePreview(g2d, next, boxX, boxY);
-        }
-
-        // held piece
-        g2d.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        g2d.drawString("HOLD (C)", x + 16, y + 240);
-        Tetromino held = engine.getHeldPiece();
-        if (held != null) {
-            drawNextPiecePreview(g2d, held, x + 16, y + 248);
-        }
-    }
-
-    private void drawNextPiecePreview(Graphics2D g2d, Tetromino t, int x, int y) {
-        int cell = CELL_SIZE - 10;
-        int[][] shape = t.getShape(0);
-        Color color = getPieceColor(t);
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 4; c++) {
-                if (shape[r][c] == 1) {
-                    int dx = x + c * cell;
-                    int dy = y + r * cell;
-                    drawBlock(g2d, dx, dy, color);
+                if (shape[r][c] != 0) {
+                    int x = boardOffsetX + (pos.x() + c) * cellSize;
+                    int y = boardOffsetY + (pos.y() + r) * cellSize;
+                    g.fillRect(x, y, cellSize, cellSize);
+                    g.setColor(Color.DARK_GRAY);
+                    g.drawRect(x, y, cellSize, cellSize);
+                    g.setColor(current.getBaseColor());
                 }
             }
         }
     }
 
-    private void drawBlock(Graphics2D g2d, int x, int y, Color baseColor) {
-        GradientPaint gp = new GradientPaint(x, y, baseColor.brighter(), x + CELL_SIZE, y + CELL_SIZE,
-                baseColor.darker());
-        g2d.setPaint(gp);
-        g2d.fillRoundRect(x + 3, y + 3, CELL_SIZE - 6, CELL_SIZE - 6, 8, 8);
+    private void drawGhostPiece(Graphics g) {
+        Tetromino current = engine.getCurrent();
+        Position ghostPos = engine.computeGhostPosition();
+        int rotation = engine.getCurrentRotation();
 
-        g2d.setColor(new Color(255, 255, 255, 70));
-        g2d.drawRoundRect(x + 3, y + 3, CELL_SIZE - 6, CELL_SIZE - 6, 8, 8);
+        if (current == null || ghostPos == null)
+            return;
+
+        int[][] shape = current.getShape(rotation);
+        g.setColor(new Color(150, 150, 150, 100)); // translúcido
+
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) {
+                if (shape[r][c] != 0) {
+                    int x = boardOffsetX + (ghostPos.x() + c) * cellSize;
+                    int y = boardOffsetY + (ghostPos.y() + r) * cellSize;
+                    g.fillRect(x, y, cellSize, cellSize);
+                }
+            }
+        }
     }
 
-    private Color getPieceColor(Tetromino t) {
-        return switch (t) {
-            case I -> new Color(0, 200, 220);
-            case O -> new Color(240, 220, 30);
-            case T -> new Color(170, 60, 240);
-            case S -> new Color(30, 200, 80);
-            case Z -> new Color(220, 40, 50);
-            case J -> new Color(40, 70, 220);
-            case L -> new Color(250, 140, 40);
-        };
+    private void drawHeldPiece(Graphics g) {
+        Tetromino held = engine.getHeldPiece();
+        if (held == null)
+            return;
+
+        int[][] shape = held.getShape(0);
+        g.setColor(held.getBaseColor());
+
+        int offsetX = boardOffsetX - sidePanelWidth;
+        int offsetY = boardOffsetY + 50;
+
+        g.setFont(new Font("Arial", Font.BOLD, 16));
+        g.setColor(Color.WHITE);
+        g.drawString("HOLD", offsetX + 40, offsetY - 10);
+        g.setColor(held.getBaseColor());
+
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) {
+                if (shape[r][c] != 0) {
+                    int x = offsetX + c * cellSize;
+                    int y = offsetY + r * cellSize;
+                    g.fillRect(x, y, cellSize, cellSize);
+                    g.setColor(Color.DARK_GRAY);
+                    g.drawRect(x, y, cellSize, cellSize);
+                    g.setColor(held.getBaseColor());
+                }
+            }
+        }
     }
 
-    private void drawGameOverOverlay(Graphics2D g2d) {
-        g2d.setColor(new Color(0, 0, 0, 160));
-        g2d.fillRect(0, 0, getWidth(), getHeight());
+    private void drawNextPiece(Graphics g) {
+        Tetromino next = engine.getNextPiece();
+        if (next == null)
+            return;
 
-        // Mantive estilo bonito (amarelo suave)
-        g2d.setColor(new Color(255, 220, 60));
-        g2d.setFont(new Font("Segoe UI", Font.BOLD, 48));
-        String txt = "GAME OVER";
-        FontMetrics fm = g2d.getFontMetrics();
-        int tx = (getWidth() - fm.stringWidth(txt)) / 2;
-        int ty = getHeight() / 2 - fm.getHeight();
-        g2d.drawString(txt, tx, ty);
+        int[][] shape = next.getShape(0);
+        g.setColor(next.getBaseColor());
 
-        g2d.setFont(new Font("Segoe UI", Font.PLAIN, 20));
-        String sub = "Press R to restart";
-        int sx = (getWidth() - g2d.getFontMetrics().stringWidth(sub)) / 2;
-        g2d.drawString(sub, sx, ty + 40);
+        int offsetX = boardOffsetX + Board.WIDTH * cellSize + 40;
+        int offsetY = boardOffsetY + 50;
+
+        g.setFont(new Font("Arial", Font.BOLD, 16));
+        g.setColor(Color.WHITE);
+        g.drawString("NEXT", offsetX, offsetY - 10);
+        g.setColor(next.getBaseColor());
+
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) {
+                if (shape[r][c] != 0) {
+                    int x = offsetX + c * cellSize;
+                    int y = offsetY + r * cellSize;
+                    g.fillRect(x, y, cellSize, cellSize);
+                    g.setColor(Color.DARK_GRAY);
+                    g.drawRect(x, y, cellSize, cellSize);
+                    g.setColor(next.getBaseColor());
+                }
+            }
+        }
+    }
+
+    private void drawScorePanel(Graphics g) {
+        int offsetX = boardOffsetX + Board.WIDTH * cellSize + 40;
+        int offsetY = boardOffsetY + 200;
+
+        g.setColor(Color.WHITE);
+        g.setFont(new Font("Arial", Font.BOLD, 16));
+        g.drawString("Score: " + engine.getScore(), offsetX, offsetY);
+        g.drawString("Level: " + engine.getLevel(), offsetX, offsetY + 30);
+        g.drawString("Lines: " + engine.getTotalLines(), offsetX, offsetY + 60);
+    }
+
+    private void drawGameOver(Graphics g) {
+        if (!engine.isGameOver())
+            return;
+
+        String text = "GAME OVER";
+        g.setFont(new Font("Arial", Font.BOLD, 48));
+
+        FontMetrics fm = g.getFontMetrics();
+        int textWidth = fm.stringWidth(text);
+        int textHeight = fm.getAscent();
+
+        int x = boardOffsetX + (Board.WIDTH * cellSize - textWidth) / 2;
+        int y = boardOffsetY + (Board.HEIGHT * cellSize) / 2 + textHeight / 2;
+
+        g.setColor(new Color(255, 50, 50, 200)); // vermelho leve futurista
+        g.drawString(text, x + 2, y + 2); // sombra
+        g.setColor(new Color(255, 180, 180)); // texto principal
+        g.drawString(text, x, y);
     }
 }

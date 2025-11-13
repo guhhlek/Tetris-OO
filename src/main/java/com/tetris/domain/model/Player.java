@@ -1,30 +1,40 @@
 package com.tetris.domain.model;
 
-import java.time.LocalDateTime;
-
 public class Player {
-    private Integer id;
+    private int id;
     private String name;
-    private LocalDateTime createdAt;
+    private int best_score;
 
-    public Player() { this.createdAt = LocalDateTime.now(); }
-
-    public Player(String name) {
-        this.name = name;
-        this.createdAt = LocalDateTime.now();
+    public Player() {
     }
 
-    public Integer getId() { return id; }
-    public void setId(Integer id) { this.id = id; }
+    public Player(int id, String name, int best_score) {
+        this.id = id;
+        this.name = name;
+        this.best_score = best_score;
+    }
 
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
+    public int getId() {
+        return id;
+    }
 
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public void setId(int id) {
+        this.id = id;
+    }
 
-    @Override
-    public String toString() {
-        return "Player{" + "id=" + id + ", name='" + name + '\'' + ", createdAt=" + createdAt + '}';
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public int getBest_score() {
+        return best_score;
+    }
+
+    public void setBest_score(int best_score) {
+        this.best_score = best_score;
     }
 }
