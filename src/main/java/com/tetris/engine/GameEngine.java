@@ -54,10 +54,11 @@ public class GameEngine implements Runnable {
         this.nextPiece = Tetromino.random();
         this.holdUsedThisTurn = false;
 
-        // se a peça não couber ao spawnar -> game over
+        // se a peça não couber ao spawnar -> game over (não mata thread)
         if (!board.canPlace(current, currentPos, currentRotation)) {
-            running.set(false);
             gameOver = true;
+            paused.set(true);
+            System.out.println("GAME OVER!");
         }
     }
 
@@ -77,6 +78,13 @@ public class GameEngine implements Runnable {
                 }
 
                 // processa ações do jogador (rápido)
+                PlayerAction a;
+                while ((a = actions.poll()) != null) {
+                    handleAction(a);
+                }
+            } else {
+                // mesmo quando pausado / gameover, processamos ações que são importantes (ex:
+                // RESTART)
                 PlayerAction a;
                 while ((a = actions.poll()) != null) {
                     handleAction(a);
@@ -117,14 +125,32 @@ public class GameEngine implements Runnable {
         this.holdUsedThisTurn = false;
         spawnNext();
 
-        // checar game over pela board
+        // checar game over pela board: não mata thread, apenas sinaliza
         if (board.isGameOver()) {
-            running.set(false);
             gameOver = true;
+            paused.set(true);
+            System.out.println("GAME OVER! (board)");
         }
     }
 
     private synchronized void handleAction(PlayerAction a) {
+        // TRATAMOS RESTART sempre, mesmo se estiver em gameOver
+        if (a == PlayerAction.RESTART) {
+            // reset completo e volta a rodar
+            board.clearAll();
+            score = 0;
+            level = 0;
+            totalLines = 0;
+            paused.set(false);
+            gameOver = false;
+            this.nextPiece = Tetromino.random();
+            this.heldPiece = null;
+            this.holdUsedThisTurn = false;
+            spawnNext();
+            return;
+        }
+
+        // Se for outro comando e estamos em gameOver, ignora
         if (gameOver)
             return;
 
@@ -188,31 +214,19 @@ public class GameEngine implements Runnable {
                     // troca
                     Tetromino temp = heldPiece;
                     heldPiece = current;
-                    // current vira temp e spawn não gera próxima: colocamos temp como current
+                    // current vira temp
                     this.current = temp;
                     this.currentRotation = 0;
                     this.currentPos = new Position(Board.WIDTH / 2 - 2, 0);
-                    // se não cabe, game over
+                    // se não cabe, signal game over
                     if (!board.canPlace(current, currentPos, currentRotation)) {
-                        running.set(false);
                         gameOver = true;
+                        paused.set(true);
                     }
                 }
             }
             case TOGGLE_PAUSE -> paused.set(!paused.get());
-            case RESTART -> {
-                // zera board e estados
-                board.clearAll();
-                score = 0;
-                level = 0;
-                totalLines = 0;
-                paused.set(false);
-                gameOver = false;
-                running.set(true);
-                this.nextPiece = Tetromino.random();
-                this.heldPiece = null;
-                this.holdUsedThisTurn = false;
-                spawnNext();
+            default -> {
             }
         }
     }

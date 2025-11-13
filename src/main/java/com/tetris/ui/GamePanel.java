@@ -7,6 +7,8 @@ import com.tetris.engine.GameEngine;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 public class GamePanel extends JPanel {
     private final GameEngine engine;
@@ -18,6 +20,21 @@ public class GamePanel extends JPanel {
         setFocusable(true);
         setDoubleBuffered(true);
         setPreferredSize(new Dimension(Board.WIDTH * CELL_SIZE + 300, Board.HEIGHT * CELL_SIZE + 120));
+
+        // garante foco quando clicar (útil após restart)
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                requestFocusInWindow();
+            }
+        });
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        // quando o componente for adicionado à hierarchy, pede foco para receber teclas
+        SwingUtilities.invokeLater(this::requestFocusInWindow);
     }
 
     @Override
@@ -189,6 +206,8 @@ public class GamePanel extends JPanel {
     private void drawGameOverOverlay(Graphics2D g2d) {
         g2d.setColor(new Color(0, 0, 0, 160));
         g2d.fillRect(0, 0, getWidth(), getHeight());
+
+        // Mantive estilo bonito (amarelo suave)
         g2d.setColor(new Color(255, 220, 60));
         g2d.setFont(new Font("Segoe UI", Font.BOLD, 48));
         String txt = "GAME OVER";
@@ -196,6 +215,7 @@ public class GamePanel extends JPanel {
         int tx = (getWidth() - fm.stringWidth(txt)) / 2;
         int ty = getHeight() / 2 - fm.getHeight();
         g2d.drawString(txt, tx, ty);
+
         g2d.setFont(new Font("Segoe UI", Font.PLAIN, 20));
         String sub = "Press R to restart";
         int sx = (getWidth() - g2d.getFontMetrics().stringWidth(sub)) / 2;
