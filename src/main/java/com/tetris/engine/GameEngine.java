@@ -1,16 +1,19 @@
 package com.tetris.engine;
 
-import com.tetris.domain.model.Tetromino;
-import com.tetris.domain.model.Position;
 import com.tetris.domain.model.Board;
+import com.tetris.domain.model.Position;
 import com.tetris.domain.model.ScoreSystem;
+import com.tetris.domain.model.Tetromino;
 
-import java.util.concurrent.*;
+import java.util.Random;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * GameEngine: loop do jogo, manipulador de ações do usuario.
- * Thread-safe, expos API para UI.
+ * Engine do jogo: loop principal, fila de ações do jogador, gravidade e geração
+ * de peças.
+ * Thread-safe nas APIs expostas.
  */
 public class GameEngine implements Runnable {
 
@@ -18,136 +21,203 @@ public class GameEngine implements Runnable {
     private Tetromino current;
     private Position currentPos;
     private int currentRotation;
+    private Tetromino nextPiece;
+    private Tetromino heldPiece;
+    private boolean holdUsedThisTurn = false;
+
     private final ScoreSystem scoreSystem;
     private int score = 0;
     private int level = 0;
+    private int totalLines = 0;
+
+    private boolean gameOver = false;
 
     private final BlockingQueue<PlayerAction> actions = new LinkedBlockingQueue<>();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean paused = new AtomicBoolean(false);
 
-    private final int baseTick = 500; // ms
+    private final int baseTick = 500; // ms base (nível 0)
+    private final Random rnd = new Random();
 
     public GameEngine() {
         this.board = new Board();
         this.scoreSystem = new ScoreSystem();
+        // prepara próxima e spawn inicial
+        this.nextPiece = Tetromino.random();
         spawnNext();
     }
 
-    private void spawnNext() {
-        this.current = Tetromino.random();
+    private synchronized void spawnNext() {
+        this.current = this.nextPiece;
         this.currentRotation = 0;
         this.currentPos = new Position(Board.WIDTH / 2 - 2, 0);
+        this.nextPiece = Tetromino.random();
+        this.holdUsedThisTurn = false;
+
+        // se a peça não couber ao spawnar -> game over
+        if (!board.canPlace(current, currentPos, currentRotation)) {
+            running.set(false);
+            gameOver = true;
+        }
     }
 
     @Override
     public void run() {
         running.set(true);
         long lastFall = System.currentTimeMillis();
+
         while (running.get()) {
-            if (!paused.get()) {
+            if (!paused.get() && !gameOver) {
                 long now = System.currentTimeMillis();
-                int tick = Math.max(100, baseTick - level * 25);
+                // velocidade diminui com o level (mais level -> menos intervalo)
+                int tick = Math.max(50, baseTick - level * 35);
                 if (now - lastFall >= tick) {
                     tickFall();
                     lastFall = now;
                 }
-                // process inputs
+
+                // processa ações do jogador (rápido)
                 PlayerAction a;
-                while ((a = actions.poll()) != null)
+                while ((a = actions.poll()) != null) {
                     handleAction(a);
+                }
             }
+
             try {
                 Thread.sleep(8);
-            } catch (InterruptedException ignored) {
+            } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
     }
 
     private synchronized void tickFall() {
+        if (current == null)
+            return;
         Position below = currentPos.translate(0, 1);
         if (board.canPlace(current, below, currentRotation)) {
             currentPos = below;
         } else {
-            board.place(current, currentPos, currentRotation);
-            int cleared = board.clearFullLines();
-            if (cleared > 0) {
-                score += scoreSystem.linesClearedToScore(cleared, level);
-            }
-            spawnNext();
-            if (!board.canPlace(current, currentPos, currentRotation)) {
-                // game over: stop
-                running.set(false);
-            }
+            // trava a peça e spawn next
+            lockCurrentPieceAndSpawn();
         }
     }
 
-private synchronized void handleAction(PlayerAction a) {
-    switch (a) {
-        case MOVE_LEFT -> {
-            Position p = currentPos.translate(-1, 0);
-            if (board.canPlace(current, p, currentRotation))
-                currentPos = p;
+    private void lockCurrentPieceAndSpawn() {
+        board.place(current, currentPos, currentRotation);
+        int cleared = board.clearFullLines();
+        if (cleared > 0) {
+            score += scoreSystem.linesClearedToScore(cleared, level);
+            totalLines += cleared;
+            int newLevel = totalLines / 10;
+            if (newLevel > level)
+                level = newLevel;
         }
-        case MOVE_RIGHT -> {
-            Position p = currentPos.translate(1, 0);
-            if (board.canPlace(current, p, currentRotation))
-                currentPos = p;
-        }
+        // apos fixar, libera hold para proxima peça
+        this.holdUsedThisTurn = false;
+        spawnNext();
 
-        // substituímos a rota problemática (não chamar moveDown() aqui)
-        case SOFT_DROP -> {
-            // lógica inline de descer 1 unidade sem re-enfileirar
-            Position p = currentPos.translate(0, 1);
-            if (board.canPlace(current, p, currentRotation)) {
-                currentPos = p;
-            } else {
-                // se não pode descer, trava peça e spawn nova (mesma lógica do tick)
-                board.place(current, currentPos, currentRotation);
-                int cleared = board.clearFullLines();
-                if (cleared > 0) {
-                    score += scoreSystem.linesClearedToScore(cleared, level);
+        // checar game over pela board
+        if (board.isGameOver()) {
+            running.set(false);
+            gameOver = true;
+        }
+    }
+
+    private synchronized void handleAction(PlayerAction a) {
+        if (gameOver)
+            return;
+
+        switch (a) {
+            case MOVE_LEFT -> {
+                Position p = currentPos.translate(-1, 0);
+                if (board.canPlace(current, p, currentRotation))
+                    currentPos = p;
+            }
+            case MOVE_RIGHT -> {
+                Position p = currentPos.translate(1, 0);
+                if (board.canPlace(current, p, currentRotation))
+                    currentPos = p;
+            }
+            case SOFT_DROP -> {
+                Position p = currentPos.translate(0, 1);
+                if (board.canPlace(current, p, currentRotation)) {
+                    currentPos = p;
+                    // pontuação por soft-drop: +1 por célula
+                    score += 1;
+                } else {
+                    lockCurrentPieceAndSpawn();
                 }
+            }
+            case ROTATE -> {
+                int nr = (currentRotation + 1) % 4;
+                if (board.canPlace(current, currentPos, nr)) {
+                    currentRotation = nr;
+                } else {
+                    // tentativa simples de SRS kick lateral
+                    Position left = currentPos.translate(-1, 0);
+                    Position right = currentPos.translate(1, 0);
+                    if (board.canPlace(current, left, nr))
+                        currentPos = left;
+                    else if (board.canPlace(current, right, nr))
+                        currentPos = right;
+                }
+            }
+            case HARD_DROP -> {
+                // hard drop: move até não poder e pontua 2 por célula
+                Position p = currentPos;
+                int dist = 0;
+                while (board.canPlace(current, p.translate(0, 1), currentRotation)) {
+                    p = p.translate(0, 1);
+                    dist++;
+                }
+                currentPos = p;
+                // pontos por hard drop
+                score += dist * 2;
+                lockCurrentPieceAndSpawn();
+            }
+            case HOLD -> {
+                // hold apenas 1 vez por peça
+                if (holdUsedThisTurn)
+                    break;
+                holdUsedThisTurn = true;
+                if (heldPiece == null) {
+                    heldPiece = current;
+                    spawnNext();
+                } else {
+                    // troca
+                    Tetromino temp = heldPiece;
+                    heldPiece = current;
+                    // current vira temp e spawn não gera próxima: colocamos temp como current
+                    this.current = temp;
+                    this.currentRotation = 0;
+                    this.currentPos = new Position(Board.WIDTH / 2 - 2, 0);
+                    // se não cabe, game over
+                    if (!board.canPlace(current, currentPos, currentRotation)) {
+                        running.set(false);
+                        gameOver = true;
+                    }
+                }
+            }
+            case TOGGLE_PAUSE -> paused.set(!paused.get());
+            case RESTART -> {
+                // zera board e estados
+                board.clearAll();
+                score = 0;
+                level = 0;
+                totalLines = 0;
+                paused.set(false);
+                gameOver = false;
+                running.set(true);
+                this.nextPiece = Tetromino.random();
+                this.heldPiece = null;
+                this.holdUsedThisTurn = false;
                 spawnNext();
-                if (!board.canPlace(current, currentPos, currentRotation)) {
-                    running.set(false);
-                }
             }
         }
-
-        case ROTATE -> {
-            int nr = (currentRotation + 1) % 4;
-            if (board.canPlace(current, currentPos, nr))
-                currentRotation = nr;
-        }
-        case HARD_DROP -> {
-            Position p = currentPos;
-            while (board.canPlace(current, p.translate(0, 1), currentRotation))
-                p = p.translate(0, 1);
-            currentPos = p;
-            board.place(current, currentPos, currentRotation);
-            int cleared = board.clearFullLines();
-            if (cleared > 0)
-                score += scoreSystem.linesClearedToScore(cleared, level);
-            spawnNext();
-        }
-        case TOGGLE_PAUSE -> paused.set(!paused.get());
-        case RESTART -> {
-            // reset mais correto
-            // limpa board inteiro (crie método clear() se não tiver)
-            board.clearFullLines();
-            score = 0;
-            level = 0;
-            paused.set(false);
-            running.set(true);
-            spawnNext();
-        }
     }
-}
 
-
-    // API para UI / InputController
+    // ---------- API pública para UI / InputController ----------
     public void submitAction(PlayerAction a) {
         actions.offer(a);
     }
@@ -172,6 +242,10 @@ private synchronized void handleAction(PlayerAction a) {
         submitAction(PlayerAction.HARD_DROP);
     }
 
+    public void holdPiece() {
+        submitAction(PlayerAction.HOLD);
+    }
+
     public void togglePause() {
         submitAction(PlayerAction.TOGGLE_PAUSE);
     }
@@ -180,6 +254,7 @@ private synchronized void handleAction(PlayerAction a) {
         submitAction(PlayerAction.RESTART);
     }
 
+    // ---------- getters sincronizados para UI ----------
     public synchronized Tetromino getCurrent() {
         return current;
     }
@@ -192,12 +267,28 @@ private synchronized void handleAction(PlayerAction a) {
         return currentRotation;
     }
 
+    public synchronized Tetromino getNextPiece() {
+        return nextPiece;
+    }
+
+    public synchronized Tetromino getHeldPiece() {
+        return heldPiece;
+    }
+
     public Board getBoard() {
         return board;
     }
 
     public int getScore() {
         return score;
+    }
+
+    public int getLevel() {
+        return level;
+    }
+
+    public int getTotalLines() {
+        return totalLines;
     }
 
     public boolean isRunning() {
@@ -208,7 +299,23 @@ private synchronized void handleAction(PlayerAction a) {
         return paused.get();
     }
 
-    // convenience: start engine thread
+    public boolean isGameOver() {
+        return gameOver;
+    }
+
+    /**
+     * Retorna a posição 'fantasma' (ghost) — onde a peça cairia se fizesse
+     * hard-drop.
+     */
+    public synchronized Position computeGhostPosition() {
+        Position p = currentPos;
+        while (board.canPlace(current, p.translate(0, 1), currentRotation)) {
+            p = p.translate(0, 1);
+        }
+        return p;
+    }
+
+    // Conveniência: dispara engine em thread
     public Thread startEngineThread() {
         Thread t = new Thread(this, "GameEngine");
         t.setDaemon(true);

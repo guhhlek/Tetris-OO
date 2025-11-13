@@ -6,54 +6,49 @@ import com.tetris.engine.InputController;
 import javax.swing.*;
 import java.awt.*;
 
-/**
- * Janela principal. Inicia engine e loop de repintura.
- */
-public class GameWindow {
-
-    private final JFrame frame;
-    private final GamePanel panel;
+public class GameWindow extends JFrame {
     private final GameEngine engine;
-    private Thread engineThread;
+    private final GamePanel panel;
 
     public GameWindow() {
-        engine = new GameEngine();
-        panel = new GamePanel(engine);
+        super("Tetris - Projeto");
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+
+        engine = new GameEngine(); // usa seu construtor atual
+        panel = new GamePanel(engine); // passa engine pro painel
+
+        setLayout(new BorderLayout());
+        add(panel, BorderLayout.CENTER);
+
+        // tamanho agradável (ajusta se quiser)
+        setSize(900, 760);
+        setLocationRelativeTo(null);
+
+        // após criar panel e engine
+        panel.setFocusable(true);
+        panel.requestFocusInWindow();
         panel.addKeyListener(new InputController(engine));
 
-        frame = new JFrame("Tetris - Futurista");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setLayout(new BorderLayout());
-        frame.add(panel, BorderLayout.CENTER);
-
-        JPanel right = new JPanel();
-        right.setOpaque(false);
-        right.setPreferredSize(new Dimension(220, 0));
-        frame.add(right, BorderLayout.EAST);
-
-        frame.pack();
-        frame.setLocationRelativeTo(null);
     }
 
     public void start() {
-        engineThread = engine.startEngineThread();
-        // repintura Swing no EDT
-        Timer t = new Timer(16, e -> panel.repaint());
-        t.start();
-    }
+        // start engine thread (método que você já tem)
+        Thread t = engine.startEngineThread(); // se seu engine tem outro método, ajuste
+        t.setName("GameEngine");
 
-    public void stop() {
-        engine.stop();
-        if (engineThread != null)
-            engineThread.interrupt();
+        // repaint loop (Swing Timer)
+        Timer rep = new Timer(16, e -> panel.repaint());
+        rep.start();
+
+        // e logo após window visível (para forçar foco)
+        SwingUtilities.invokeLater(() -> panel.requestFocusInWindow());
     }
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            GameWindow gw = new GameWindow();
-            gw.frame.setVisible(true);
-            gw.start();
-            gw.panel.requestFocusInWindow();
+            GameWindow w = new GameWindow();
+            w.setVisible(true);
+            w.start();
         });
     }
 }

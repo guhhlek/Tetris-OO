@@ -22,6 +22,7 @@ public class InputController extends KeyAdapter {
             case KeyEvent.VK_SPACE -> engine.dropPiece();
             case KeyEvent.VK_P -> engine.togglePause();
             case KeyEvent.VK_R -> engine.restartGame();
+            case KeyEvent.VK_C -> engine.holdPiece(); // hold com 'C'
             case KeyEvent.VK_DOWN -> startSoftDrop();
         }
     }
@@ -39,8 +40,8 @@ public class InputController extends KeyAdapter {
         downPressed = true;
         softDropThread = new Thread(() -> {
             try {
-                while (downPressed && engine.isRunning() && !engine.isPaused()) {
-                    engine.moveDown();
+                while (downPressed && engine.isRunning() && !engine.isPaused() && !engine.isGameOver()) {
+                    engine.moveDown(); // enfileira/execução do soft drop (+1 ponto por célula no engine)
                     Thread.sleep(50); // velocidade da queda rápida
                 }
             } catch (InterruptedException ignored) {

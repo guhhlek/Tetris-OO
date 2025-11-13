@@ -9,6 +9,7 @@ public enum PlayerAction {
     SOFT_DROP,
     ROTATE,
     HARD_DROP,
+    HOLD,
     TOGGLE_PAUSE,
     RESTART
 }

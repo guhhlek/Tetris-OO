@@ -1,7 +1,6 @@
 package com.tetris.persistence.jdbc;
 
 import com.tetris.domain.model.Match;
-import com.tetris.domain.model.Player;
 
 import java.sql.*;
 

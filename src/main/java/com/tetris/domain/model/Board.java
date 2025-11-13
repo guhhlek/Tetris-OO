@@ -92,4 +92,13 @@ public class Board {
                 return true;
         return false;
     }
+
+    // Clear entire board (used on restart)
+    public void clearAll() {
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                grid[y][x] = false;
+            }
+        }
+    }
 }
